@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <html lang="th"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#166534">
+<link rel="icon" href="icon-192.png">
 <title>พิมพ์ภาพถ่ายกับข้อความ 58 มม.</title>
 <style>
 body{font-family:sans-serif;margin:0;padding:14px;background:#f3f4f6;color:#111}
@@ -89,4 +92,4 @@ document.getElementById('printBtn').onclick=async()=>{
   setStatus('พิมพ์เสร็จแล้ว');
  }catch(e){setStatus('พิมพ์ไม่ได้: '+e.message,true)}
 };
-</script></body></html>
+</script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script></body></html>
