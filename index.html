@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>พิมพ์ภาพถ่ายกับข้อความ 58 มม.</title>
+<style>
+body{font-family:sans-serif;margin:0;padding:14px;background:#f3f4f6;color:#111}
+button,input,textarea{font-size:18px;width:100%;box-sizing:border-box;padding:14px;margin:6px 0;border-radius:12px;border:1px solid #bbb}
+button{background:#111;color:#fff;font-weight:700;border:0}
+button:active{opacity:.7}
+#connectBtn{background:#166534}#printBtn{background:#b91c1c}
+#status{padding:10px;background:#fff;border-radius:10px;min-height:24px;font-weight:700}
+#previewWrap{background:#fff;padding:10px;text-align:center;border-radius:12px}
+canvas{width:288px;max-width:100%;border:1px dashed #999;background:#fff}
+label{font-weight:700}
+</style></head><body>
+<button id="connectBtn">🔵 เชื่อมต่อเครื่องพิมพ์</button>
+<div id="status">ยังไม่เชื่อมต่อ</div>
+<div id="previewWrap"><canvas id="cv" width="384" height="500"></canvas></div>
+<button id="printBtn">🖨️ สั่งพิมพ์</button>
+<label>เลือกรูปจากแกลเลอรี / ถ่ายรูป</label>
+<input id="file" type="file" accept="image/*">
+<label>ข้อความใต้ภาพ</label>
+<textarea id="text" rows="4" placeholder="พิมพ์ข้อความที่นี่"></textarea>
+<label>ขนาดตัวหนังสือ</label>
+<input id="fontSize" type="range" min="24" max="64" value="36">
+<label>ความเข้มภาพ</label>
+<input id="dark" type="range" min="80" max="220" value="160">
+<script>
+const W=384,SERVICE='0000ae30-0000-1000-8000-00805f9b34fb';
+const AE01='0000ae01-0000-1000-8000-00805f9b34fb',AE02='0000ae02-0000-1000-8000-00805f9b34fb',AE03='0000ae03-0000-1000-8000-00805f9b34fb';
+let img=null,ctrl=null,notify=null,dataChar=null,device=null;
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d'),st=document.getElementById('status');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function crc8(a){let c=0;for(const b of a){c^=b;for(let i=0;i<8;i++)c=(c&0x80)?((c<<1)^0x07)&0xff:(c<<1)&0xff}return c}
+function setStatus(s,err){st.textContent=s;st.style.color=err?'red':'#111'}
+function wrap(text,max){const lines=[];for(const p of text.split('\n')){let line='';for(const ch of p){if(ctx.measureText(line+ch).width>max&&line){lines.push(line);line=ch}else line+=ch}lines.push(line)}return lines}
+function render(){
+ const fs=+document.getElementById('fontSize').value;
+ ctx.font='bold '+fs+'px sans-serif';
+ const lines=wrap(document.getElementById('text').value.trim(),W-16);
+ const ih=img?Math.round(img.height*W/img.width):0;
+ const th=lines.filter(x=>x).length?lines.length*(fs+14)+20:0;
+ cv.height=96+ih+th+40;
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,W,cv.height);
+ let y=96;
+ if(img){ctx.drawImage(img,0,y,W,ih);y+=ih+10}
+ ctx.fillStyle='#000';ctx.font='bold '+fs+'px sans-serif';ctx.textAlign='center';
+ for(const l of lines){if(l)ctx.fillText(l,W/2,y+fs);y+=fs+14}
+}
+document.getElementById('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{img=i;render()};i.src=URL.createObjectURL(f)};
+['text','fontSize','dark'].forEach(id=>document.getElementById(id).oninput=render);render();
+document.getElementById('connectBtn').onclick=async()=>{
+ try{
+  setStatus('กำลังค้นหาเครื่องพิมพ์...');
+  device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[SERVICE]});
+  const server=await device.gatt.connect();
+  const svc=await server.getPrimaryService(SERVICE);
+  ctrl=await svc.getCharacteristic(AE01);
+  notify=await svc.getCharacteristic(AE02);
+  dataChar=await svc.getCharacteristic(AE03);
+  await notify.startNotifications();
+  notify.addEventListener('characteristicvaluechanged',e=>console.log('notify',new Uint8Array(e.target.value.buffer)));
+  setStatus('เชื่อมต่อแล้ว: '+(device.name||'เครื่องพิมพ์'));
+ }catch(e){setStatus('เชื่อมต่อไม่ได้: '+e.message,true)}
+};
+async function writeCtrl(bytes){
+ const a=new Uint8Array(bytes);
+ if(ctrl.properties.writeWithoutResponse)await ctrl.writeValueWithoutResponse(a);else await ctrl.writeValueWithResponse(a);
+}
+document.getElementById('printBtn').onclick=async()=>{
+ if(!ctrl||!dataChar){setStatus('กดเชื่อมต่อเครื่องพิมพ์ก่อนครับ',true);return}
+ try{
+  render();
+  const h=cv.height,px=ctx.getImageData(0,0,W,h).data,thr=+document.getElementById('dark').value;
+  setStatus('กำลังปลุกหัวพิมพ์...');
+  await writeCtrl([0x22,0x21,0xA1,0x00,0x01,0x00,0x00,0x00,0xFF]);await sleep(100);
+  await writeCtrl([0x22,0x21,0xA2,0x00,0x01,0x00,0x65,crc8([0x65]),0xFF]);await sleep(100);
+  const hb=[h&0xff,(h>>8)&0xff,0x30,0x00];
+  await writeCtrl([0x22,0x21,0xA9,0x00,0x04,0x00,...hb,crc8(hb),0xFF]);await sleep(300);
+  for(let y=0;y<h;y++){
+   const row=new Uint8Array(48);
+   for(let x=0;x<W;x++){const i=(y*W+x)*4,g=0.299*px[i]+0.587*px[i+1]+0.114*px[i+2];if(g<thr)row[x>>3]|=(1<<(x&7))}
+   if(dataChar.properties.writeWithoutResponse)await dataChar.writeValueWithoutResponse(row);else await dataChar.writeValueWithResponse(row);
+   if(y%20===0)setStatus('กำลังส่งภาพ '+Math.round(y/h*100)+'%');
+   await sleep(20);
+  }
+  await sleep(200);setStatus('เลื่อนกระดาษ...');
+  await writeCtrl([0x22,0x21,0xAD,0x00,0x01,0x00,0x00,0x00,0xFF]);
+  setStatus('พิมพ์เสร็จแล้ว');
+ }catch(e){setStatus('พิมพ์ไม่ได้: '+e.message,true)}
+};
+</script></body></html>
